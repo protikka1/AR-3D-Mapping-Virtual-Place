@@ -101,12 +101,7 @@ class HelloArActivity : AppCompatActivity() {
         lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
 
         // Depth API is used if it is configured in Hello AR's settings.
-        depthMode =
-          if (session.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
-            Config.DepthMode.AUTOMATIC
-          } else {
-            Config.DepthMode.DISABLED
-          }
+        depthMode = Config.DepthMode.DISABLED
 
         // Instant Placement is used if it is configured in Hello AR's settings.
         instantPlacementMode =

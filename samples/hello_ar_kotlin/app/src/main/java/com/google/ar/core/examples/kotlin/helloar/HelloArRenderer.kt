@@ -204,11 +204,11 @@ class HelloArRenderer(val activity: HelloArActivity) :
       pointCloudMesh =
         Mesh(render, Mesh.PrimitiveMode.POINTS, /*indexBuffer=*/ null, pointCloudVertexBuffers)
 
-      // Virtual object to render (ARCore pawn)
+      // Virtual object to render (ARCore pawn -> 360 sphere)
       virtualObjectAlbedoTexture =
         Texture.createFromAsset(
           render,
-          "models/custom_banner.png",
+          "models/360_view.jpg",
           Texture.WrapMode.CLAMP_TO_EDGE,
           Texture.ColorFormat.SRGB
         )
@@ -216,7 +216,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
       virtualObjectAlbedoInstantPlacementTexture =
         Texture.createFromAsset(
           render,
-          "models/custom_banner.png",
+          "models/360_view.jpg",
           Texture.WrapMode.CLAMP_TO_EDGE,
           Texture.ColorFormat.SRGB
         )
@@ -228,7 +228,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
           Texture.WrapMode.CLAMP_TO_EDGE,
           Texture.ColorFormat.LINEAR
         )
-      virtualObjectMesh = Mesh.createFromAsset(render, "models/billboard.obj")
+      virtualObjectMesh = Mesh.createFromAsset(render, "models/portal_sphere.obj")
       virtualObjectShader =
         Shader.createFromAssets(
             render,
@@ -240,6 +240,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
           .setTexture("u_RoughnessMetallicAmbientOcclusionTexture", virtualObjectPbrTexture)
           .setTexture("u_Cubemap", cubemapFilter.filteredCubemapTexture)
           .setTexture("u_DfgTexture", dfgTexture)
+          .setCullFace(false)
     } catch (e: IOException) {
       Log.e(TAG, "Failed to read a required asset file", e)
       showError("Failed to read a required asset file: $e")
@@ -309,6 +310,8 @@ class HelloArRenderer(val activity: HelloArActivity) :
       } catch (e: NotYetAvailableException) {
         // This normally means that depth data is not available yet. This is normal so we will not
         // spam the logcat with this.
+      } catch (e: IllegalStateException) {
+        // Depth API disabled or not available
       }
     }
 
@@ -378,7 +381,8 @@ class HelloArRenderer(val activity: HelloArActivity) :
     // -- Draw occluded virtual objects
 
     // Update lighting parameters in the shader
-    updateLightEstimation(frame.lightEstimate, viewMatrix)
+    // We disable lighting for the 360 sphere so the image is fully visible and not darkened
+    virtualObjectShader.setBool("u_LightEstimateIsValid", false)
 
     // Visualize anchors created by touch.
     render.clear(virtualSceneFramebuffer, 0f, 0f, 0f, 0f)
@@ -492,18 +496,17 @@ class HelloArRenderer(val activity: HelloArActivity) :
     val firstHitResult =
       hitResultList.firstOrNull { hit ->
         when (val trackable = hit.trackable!!) {
-          is Plane ->
-            trackable.isPoseInPolygon(hit.hitPose) &&
-              PlaneRenderer.calculateDistanceToPlane(hit.hitPose, camera.pose) > 0
+          is Plane -> true
           is Point -> trackable.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL
           is InstantPlacementPoint -> true
-          // DepthPoints are only returned if Config.DepthMode is set to AUTOMATIC.
           is DepthPoint -> true
           else -> false
         }
       }
 
     if (firstHitResult != null) {
+      Log.d(TAG, "AR Portal placed successfully at: ${firstHitResult.hitPose.tx()}, ${firstHitResult.hitPose.ty()}, ${firstHitResult.hitPose.tz()}")
+      
       // Cap the number of objects created. This avoids overloading both the
       // rendering system and ARCore.
       if (wrappedAnchors.size >= 20) {
