@@ -283,13 +283,10 @@ class HelloArRenderer(val activity: HelloArActivity) :
 
     val camera = frame.camera
 
-    // Update BackgroundRenderer state to match the depth settings.
+    // Temporary override: disable depth occlusion and visualization
     try {
-      backgroundRenderer.setUseDepthVisualization(
-        render,
-        activity.depthSettings.depthColorVisualizationEnabled()
-      )
-      backgroundRenderer.setUseOcclusion(render, activity.depthSettings.useDepthForOcclusion())
+      backgroundRenderer.setUseDepthVisualization(render, false)
+      backgroundRenderer.setUseOcclusion(render, false)
     } catch (e: IOException) {
       Log.e(TAG, "Failed to read a required asset file", e)
       showError("Failed to read a required asset file: $e")
@@ -299,9 +296,8 @@ class HelloArRenderer(val activity: HelloArActivity) :
     // BackgroundRenderer.updateDisplayGeometry must be called every frame to update the coordinates
     // used to draw the background camera image.
     backgroundRenderer.updateDisplayGeometry(frame)
-    val shouldGetDepthImage =
-      activity.depthSettings.useDepthForOcclusion() ||
-        activity.depthSettings.depthColorVisualizationEnabled()
+    // Temporary override: disable depth camera texture update
+    val shouldGetDepthImage = false
     if (camera.trackingState == TrackingState.TRACKING && shouldGetDepthImage) {
       try {
         val depthImage = frame.acquireDepthImage16Bits()
@@ -391,6 +387,9 @@ class HelloArRenderer(val activity: HelloArActivity) :
       // Get the current pose of an Anchor in world space. The Anchor pose is updated
       // during calls to session.update() as ARCore refines its estimate of the world.
       anchor.pose.toMatrix(modelMatrix, 0)
+      
+      // Diagnostic: scale the 20-meter sphere to 1 meter.
+      Matrix.scaleM(modelMatrix, 0, 0.05f, 0.05f, 0.05f)
 
       // Calculate model/view/projection matrices
       Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
@@ -408,6 +407,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
           virtualObjectAlbedoTexture
         }
       virtualObjectShader.setTexture("u_AlbedoTexture", texture)
+      Log.d(TAG, "DRAW_SPHERE: anchor tracking=${anchor.trackingState}")
       render.draw(virtualObjectMesh, virtualObjectShader, virtualSceneFramebuffer)
     }
 
