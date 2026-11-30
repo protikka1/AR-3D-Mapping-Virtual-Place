@@ -107,7 +107,6 @@ class HelloArRenderer(val activity: HelloArActivity) :
   lateinit var virtualObjectMesh: Mesh
   lateinit var virtualObjectShader: Shader
   lateinit var virtualObjectAlbedoTexture: Texture
-  lateinit var virtualObjectAlbedoInstantPlacementTexture: Texture
 
   private val wrappedAnchors = mutableListOf<WrappedAnchor>()
 
@@ -206,14 +205,6 @@ class HelloArRenderer(val activity: HelloArActivity) :
 
       // Virtual object to render (ARCore pawn -> 360 sphere)
       virtualObjectAlbedoTexture =
-        Texture.createFromAsset(
-          render,
-          "models/360_view.jpg",
-          Texture.WrapMode.CLAMP_TO_EDGE,
-          Texture.ColorFormat.SRGB
-        )
-
-      virtualObjectAlbedoInstantPlacementTexture =
         Texture.createFromAsset(
           render,
           "models/360_view.jpg",
@@ -382,7 +373,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
 
     // Visualize anchors created by touch.
     render.clear(virtualSceneFramebuffer, 0f, 0f, 0f, 0f)
-    for ((anchor, trackable) in
+    for ((anchor) in
       wrappedAnchors.filter { it.anchor.trackingState == TrackingState.TRACKING }) {
       // Get the current pose of an Anchor in world space. The Anchor pose is updated
       // during calls to session.update() as ARCore refines its estimate of the world.
