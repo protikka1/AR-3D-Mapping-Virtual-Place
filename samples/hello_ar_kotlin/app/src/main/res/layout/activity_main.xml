@@ -35,4 +35,25 @@
       android:src="@drawable/ic_settings"
       android:background="@android:color/transparent"/>
 
+  <Button
+      android:id="@+id/enter_portal_button"
+      android:layout_width="wrap_content"
+      android:layout_height="56dp"
+      android:layout_alignParentBottom="true"
+      android:layout_centerHorizontal="true"
+      android:layout_marginBottom="30dp"
+      android:text="Enter Portal"
+      android:contentDescription="Enter immersive 360 degree panorama"
+      android:visibility="gone"/>
+
+  <Button
+      android:id="@+id/exit_portal_button"
+      android:layout_width="wrap_content"
+      android:layout_height="56dp"
+      android:layout_alignParentBottom="true"
+      android:layout_centerHorizontal="true"
+      android:layout_marginBottom="30dp"
+      android:text="Exit 360 View"
+      android:contentDescription="Return to augmented reality portal"
+      android:visibility="gone"/>
 </RelativeLayout>
