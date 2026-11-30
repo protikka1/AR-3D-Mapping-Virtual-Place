@@ -48,6 +48,8 @@ import com.google.ar.core.exceptions.CameraNotAvailableException
 import com.google.ar.core.exceptions.NotYetAvailableException
 import java.io.IOException
 import java.nio.ByteBuffer
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /** Renders the HelloAR application using our example Renderer. */
 class HelloArRenderer(val activity: HelloArActivity) :
@@ -109,6 +111,10 @@ class HelloArRenderer(val activity: HelloArActivity) :
   lateinit var virtualObjectAlbedoTexture: Texture
 
   private val wrappedAnchors = mutableListOf<WrappedAnchor>()
+  @Volatile private var immersiveMode = false
+  fun enterPortal() { immersiveMode = true }
+  fun exitPortal() { immersiveMode = false }
+
 
   // Environmental HDR
   lateinit var dfgTexture: Texture
@@ -167,7 +173,10 @@ class HelloArRenderer(val activity: HelloArActivity) :
 
       val buffer: ByteBuffer =
         ByteBuffer.allocateDirect(dfgResolution * dfgResolution * dfgChannels * halfFloatSize)
-      activity.assets.open("models/dfg.raw").use { it.read(buffer.array()) }
+      val dfgBytes = activity.assets.open("models/dfg.raw").use { it.readBytes() }
+      require(dfgBytes.size == buffer.capacity()) { "Invalid DFG lookup texture size" }
+      buffer.put(dfgBytes)
+      buffer.rewind()
 
       // SampleRender abstraction leaks here.
       GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dfgTexture.textureId)
@@ -212,25 +221,11 @@ class HelloArRenderer(val activity: HelloArActivity) :
           Texture.ColorFormat.SRGB
         )
 
-      val virtualObjectPbrTexture =
-        Texture.createFromAsset(
-          render,
-          "models/pawn_roughness_metallic_ao.png",
-          Texture.WrapMode.CLAMP_TO_EDGE,
-          Texture.ColorFormat.LINEAR
-        )
       virtualObjectMesh = Mesh.createFromAsset(render, "models/portal_sphere.obj")
+      // Unlit panorama: avoids dependence on environmental lighting and PBR textures.
       virtualObjectShader =
-        Shader.createFromAssets(
-            render,
-            "shaders/environmental_hdr.vert",
-            "shaders/environmental_hdr.frag",
-            mapOf("NUMBER_OF_MIPMAP_LEVELS" to cubemapFilter.numberOfMipmapLevels.toString())
-          )
+        Shader.createFromAssets(render, "shaders/portal.vert", "shaders/portal.frag", null)
           .setTexture("u_AlbedoTexture", virtualObjectAlbedoTexture)
-          .setTexture("u_RoughnessMetallicAmbientOcclusionTexture", virtualObjectPbrTexture)
-          .setTexture("u_Cubemap", cubemapFilter.filteredCubemapTexture)
-          .setTexture("u_DfgTexture", dfgTexture)
           .setCullFace(false)
     } catch (e: IOException) {
       Log.e(TAG, "Failed to read a required asset file", e)
@@ -303,7 +298,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
     }
 
     // Handle one tap per frame.
-    handleTap(frame, camera)
+    if (!immersiveMode) handleTap(frame, camera)
 
     // Keep the screen unlocked while tracking, but allow it to lock when tracking stops.
     trackingStateHelper.updateKeepScreenOnFlag(camera.trackingState)
@@ -347,6 +342,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
 
     // Get camera matrix and draw.
     camera.getViewMatrix(viewMatrix, 0)
+    if (!immersiveMode) {
     frame.acquirePointCloud().use { pointCloud ->
       if (pointCloud.timestamp > lastPointCloudTimestamp) {
         pointCloudVertexBuffer.set(pointCloud.points)
@@ -364,46 +360,41 @@ class HelloArRenderer(val activity: HelloArActivity) :
       camera.displayOrientedPose,
       projectionMatrix
     )
+    } // No point cloud or plane grid overlays in immersive mode.
 
     // -- Draw occluded virtual objects
 
-    // Update lighting parameters in the shader
-    // We disable lighting for the 360 sphere so the image is fully visible and not darkened
-    virtualObjectShader.setBool("u_LightEstimateIsValid", false)
-
-    // Visualize anchors created by touch.
     render.clear(virtualSceneFramebuffer, 0f, 0f, 0f, 0f)
-    for ((anchor) in
-      wrappedAnchors.filter { it.anchor.trackingState == TrackingState.TRACKING }) {
-      // Get the current pose of an Anchor in world space. The Anchor pose is updated
-      // during calls to session.update() as ARCore refines its estimate of the world.
-      anchor.pose.toMatrix(modelMatrix, 0)
-      
-      // Diagnostic: scale the 20-meter sphere to 1 meter.
-      Matrix.scaleM(modelMatrix, 0, 0.05f, 0.05f, 0.05f)
-
-      // Calculate model/view/projection matrices
-      Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
-      Matrix.multiplyMM(modelViewProjectionMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
-
-      // Update shader properties and draw
-      virtualObjectShader.setMat4("u_ModelView", modelViewMatrix)
-      virtualObjectShader.setMat4("u_ModelViewProjection", modelViewProjectionMatrix)
-      val texture =
-        if ((trackable as? InstantPlacementPoint)?.trackingMethod ==
-            InstantPlacementPoint.TrackingMethod.SCREENSPACE_WITH_APPROXIMATE_DISTANCE
-        ) {
-          virtualObjectAlbedoInstantPlacementTexture
-        } else {
-          virtualObjectAlbedoTexture
-        }
-      virtualObjectShader.setTexture("u_AlbedoTexture", texture)
-      Log.d(TAG, "DRAW_SPHERE: anchor tracking=${anchor.trackingState}")
-      render.draw(virtualObjectMesh, virtualObjectShader, virtualSceneFramebuffer)
+    if (immersiveMode) {
+      // Center camera inside the panorama; keep world orientation fixed.
+      Matrix.setIdentityM(modelMatrix, 0)
+      Matrix.translateM(modelMatrix, 0, camera.pose.tx(), camera.pose.ty(), camera.pose.tz())
+      Matrix.scaleM(modelMatrix, 0, 0.12f, 0.12f, 0.12f)
+      drawPortalMesh(render)
+    } else {
+      for ((anchor, _) in wrappedAnchors.filter { it.anchor.trackingState == TrackingState.TRACKING }) {
+        anchor.pose.toMatrix(modelMatrix, 0)
+        val dx = camera.pose.tx() - anchor.pose.tx()
+        val dy = camera.pose.ty() - anchor.pose.ty()
+        val dz = camera.pose.tz() - anchor.pose.tz()
+        val distance = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.2f)
+        val visibleWidth = 2f * distance / projectionMatrix[0]
+        val visibleHeight = 2f * distance / projectionMatrix[5]
+        val diameter = (min(visibleWidth, visibleHeight) * 0.42f).coerceIn(0.18f, 1.0f)
+        Matrix.scaleM(modelMatrix, 0, diameter / 20f, diameter / 20f, diameter / 20f)
+        drawPortalMesh(render)
+      }
     }
 
     // Compose the virtual scene with the background.
     backgroundRenderer.drawVirtualScene(render, virtualSceneFramebuffer, Z_NEAR, Z_FAR)
+  }
+
+  private fun drawPortalMesh(render: SampleRender) {
+    Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
+    Matrix.multiplyMM(modelViewProjectionMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
+    virtualObjectShader.setMat4("u_ModelViewProjection", modelViewProjectionMatrix)
+    render.draw(virtualObjectMesh, virtualObjectShader, virtualSceneFramebuffer)
   }
 
   /** Checks if we detected at least one plane. */
@@ -509,6 +500,7 @@ class HelloArRenderer(val activity: HelloArActivity) :
       // space. This anchor is created on the Plane to place the 3D model
       // in the correct position relative both to the world and to the plane.
       wrappedAnchors.add(WrappedAnchor(firstHitResult.createAnchor(), firstHitResult.trackable))
+      activity.runOnUiThread { activity.view.enablePortalEntry() }
 
       // For devices that support the Depth API, shows a dialog to suggest enabling
       // depth-based occlusion. This dialog needs to be spawned on the UI thread.
