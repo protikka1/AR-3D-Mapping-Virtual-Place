@@ -270,7 +270,7 @@ void main() {
 
   // Skip all lighting calculations if the estimation is not valid.
   if (!u_LightEstimateIsValid) {
-    o_FragColor = vec4(texture(u_AlbedoTexture, texCoord).rgb, 1.0);
+    o_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
     return;
   }
 
