@@ -18,6 +18,7 @@ package com.google.ar.core.examples.kotlin.helloar
 import android.content.res.Resources
 import android.opengl.GLSurfaceView
 import android.view.View
+import android.widget.Button
 import android.widget.ImageButton
 import android.widget.PopupMenu
 import androidx.appcompat.app.AlertDialog
@@ -47,6 +48,26 @@ class HelloArView(val activity: HelloArActivity) : DefaultLifecycleObserver {
         }
       }
     }
+
+  private val enterButton = root.findViewById<Button>(R.id.enter_portal_button).apply {
+    setOnClickListener {
+      activity.renderer.enterPortal()
+      visibility = View.GONE
+      exitButton.visibility = View.VISIBLE
+    }
+  }
+  private val exitButton = root.findViewById<Button>(R.id.exit_portal_button).apply {
+    setOnClickListener {
+      activity.renderer.exitPortal()
+      visibility = View.GONE
+      enterButton.visibility = View.VISIBLE
+    }
+  }
+
+  /** Invoked on the UI thread once a surface hit has produced an AR anchor. */
+  fun enablePortalEntry() {
+    if (exitButton.visibility != View.VISIBLE) enterButton.visibility = View.VISIBLE
+  }
 
   val session
     get() = activity.arCoreSessionHelper.session
